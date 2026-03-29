@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>منصة تحليل كيانات الهاتف</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mgrs@1.0.0/dist/mgrs.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">تحليل اتصالات ومواقع وأجهزة</p>
+      <h1>منصة تحليل كيانات الهاتف</h1>
+      <p class="hero-copy">واجهة جديدة مبنية من الصفر لربط الأرقام مع IMEI والمواقع والزمن، مع تشخيص داخلي لشبكات زين وآسيا سيل والتقاطعات بينهما.</p>
+    </div>
+    <div class="hero-actions">
+      <button id="analyzeBtn">تحليل الملفات</button>
+      <button id="resetBtn" class="secondary">تصفير</button>
+      <button id="exportExcelBtn" class="ghost">تصدير Excel</button>
+      <button id="exportPdfBtn" class="ghost">تصدير PDF</button>
+    </div>
+  </header>
+
+  <div id="statusBar" class="status muted">جاهز للعمل.</div>
+
+  <main class="layout">
+    <section class="panel">
+      <h2>رفع الملفات</h2>
+      <div class="upload-grid">
+        <label class="upload-box"><span>رفع ملفات الأهداف الرئيسية</span><input type="file" id="allDataFiles" accept=".xlsx,.xls" multiple><small>ارفع هنا ملفات زين CDR وIMEI وآسيا سيل الخاصة بالأهداف الرئيسية، وسيتم تصنيفها تلقائيا.</small></label>
+        <label class="upload-box"><span>رفع الملفات الإضافية / الثانوية</span><input type="file" id="secondaryDataFiles" accept=".xlsx,.xls" multiple><small>ارفع هنا CDR الأرقام المستخرجة لاحقا لضمها كطبقة تحليلية ثانية مع تمييزها عن الأهداف الرئيسية.</small></label>
+        <label class="upload-box">
+          <span>أبراج زين - مطلوب لخرائط زين</span>
+          <input type="file" id="zainTowerFiles" accept=".xlsx,.xls" multiple>
+          <label class="pin-toggle"><input type="checkbox" id="pinZainTowerFiles"> تثبيت مرجع أبراج زين</label>
+          <small id="zainTowerPinStatus">غير مثبت.</small>
+          <small>يستخدم لجلب إحداثيات زين عبر Site ID.</small>
+        </label>
+        <label class="upload-box">
+          <span>أبراج آسيا سيل 2G/3G/4G - اختياري</span>
+          <input type="file" id="asiaTowerFiles" accept=".xlsx,.xls" multiple>
+          <label class="pin-toggle"><input type="checkbox" id="pinAsiaTowerFiles"> تثبيت مرجع أبراج آسيا سيل</label>
+          <small id="asiaTowerPinStatus">غير مثبت.</small>
+          <small>مرجع إضافي فقط إذا احتجنا تسمية أو إكمال بيانات ناقصة.</small>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="case-summary-head">
+        <h2>تحليل القضية</h2>
+        <div class="hero-actions">
+          <button id="analyzeCaseBtn" class="secondary">تحليل القضية</button>
+        </div>
+      </div>
+      <div id="caseSummaryPanel" class="detail-box case-summary-panel hidden">
+        <div class="case-summary-head">
+          <h3>ملخص تحليل القضية</h3>
+          <button id="closeCaseSummaryBtn" class="ghost">إخفاء الملخص</button>
+        </div>
+        <div id="caseSummaryContent" class="case-summary-content">اضغط "تحليل القضية" لتوليد الملخص.</div>
+      </div>
+    </section>
+
+    <section class="panel"><h2>ملخص تنفيذي</h2><div id="stats" class="stats-grid"></div></section>
+
+    <section class="panel">
+      <h2>تشخيص الملفات والاستخراج</h2>
+      <div class="split">
+        <div><h3>الملفات المحللة</h3><div id="fileMatches" class="list-box"></div></div>
+        <div><h3>الملفات الشخصية</h3><div id="debugProfiles" class="list-box"></div></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>جدول الأرقام</h2>
+      <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الطبقة</th><th>الشركة</th><th>الملفات</th><th>السجلات</th><th>IMEI</th><th>المواقع</th><th>الجهات</th><th>أول ظهور</th><th>آخر ظهور</th></tr></thead><tbody id="numbersTbody"></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>جدول الارتباطات</h2>
+      <div class="table-wrap"><table><thead><tr><th>الرقم A</th><th>الرقم B</th><th>الدرجة</th><th>التقييم</th><th>IMEI مشتركة</th><th>مواقع مشتركة</th><th>جهات مشتركة</th><th>أوقات مشتركة</th></tr></thead><tbody id="linksTbody"></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>جدول درجات المخاطر</h2>
+      <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الطبقة</th><th>الشركة</th><th>درجة المخاطر</th><th>التصنيف</th><th>مؤشرات الخطر</th></tr></thead><tbody id="riskScoresTbody"></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>جدول المجتمعات</h2>
+      <div class="table-wrap"><table><thead><tr><th>المجتمع</th><th>الحجم</th><th>متوسط المخاطر</th><th>أعلى رقم</th><th>الأعضاء</th><th>إجراء</th></tr></thead><tbody id="communitiesTbody"></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <h2>كل IMEI المشتركة</h2>
+      <div class="detail-box">المقصود بالعتبة هو الحد الأدنى لعدد الأرقام التي يجب أن تشترك في نفس IMEI حتى تُصنف كـ "IMEI خطيرة". هذا الجدول يعرض كل IMEI المشتركة بين رقمين أو أكثر حتى لو لم تصل إلى عتبة الخطورة الحالية.</div>
+      <div class="table-wrap"><table><thead><tr><th>IMEI</th><th>عدد الأرقام</th><th>الأرقام</th><th>الحالة</th></tr></thead><tbody id="sharedImeiTbody"></tbody></table></div>
+      <details class="collapsible-panel">
+        <summary>IMEI الخطيرة</summary>
+        <div class="collapsible-panel__body">
+          <div class="detail-box">هذا القسم يعرض فقط IMEI التي وصلت إلى عتبة الخطورة الحالية أو تجاوزتها.</div>
+          <div class="table-wrap"><table><thead><tr><th>IMEI</th><th>عدد الأرقام</th><th>الأرقام</th><th>الخطورة</th></tr></thead><tbody id="dangerImeiTbody"></tbody></table></div>
+        </div>
+      </details>
+    </section>
+
+    <section class="panel">
+      <h2>مطابقة مكانية زمنية بين الأرقام</h2>
+      <div class="table-wrap"><table><thead><tr><th>الرقم A</th><th>الرقم B</th><th>عدد المطابقات</th><th>عينات</th></tr></thead><tbody id="locationTimeTbody"></tbody></table></div>
+    </section>
+
+    <section class="panel map-panel" id="unifiedMapPanel">
+      <h2>الخريطة الموحدة</h2>
+      <div class="map-toolbar">
+        <button id="toggleMapSizeBtn" class="secondary">توسيع الخريطة</button>
+        <button id="openMapWindowBtn" class="ghost">فتح بصفحة ثانية</button>
+        <button id="openGoogleMapsBtn" class="ghost">فتح في Google Maps</button>
+        <button id="clearUnifiedMapBtn" class="ghost">تفريغ الخريطة</button>
+      </div>
+      <div id="unifiedMap" class="map-box"></div>
+      <div id="unifiedMapNote" class="map-note">اختر أي زوج من جداول التشخيص لعرض التفاصيل على الخريطة.</div>
+      <div class="action-strip map-layer-tools">
+        <button id="toggleSurveillanceRouteLineBtn" class="secondary">إخفاء خط سير الكاميرات</button>
+        <button id="toggleMapRadiusBtn" class="secondary">إخفاء الدائرة</button>
+        <button id="toggleMapNearestIncidentBtn" class="secondary">إظهار أقرب نقطة للحادث</button>
+        <button id="toggleMapResidenceBtn" class="secondary">إظهار مكان المبيت</button>
+        <button id="toggleMapResidenceIncidentLineBtn" class="secondary">إظهار خط المبيت والحادث</button>
+        <button id="toggleNearIncidentTowersBtn" class="secondary">إظهار الأبراج القريبة من الحادث</button>
+        <label>مسافة الأبراج القريبة بالمتر
+          <input id="nearIncidentTowersDistanceM" type="number" min="50" max="10000" value="500">
+        </label>
+        <button id="toggleNearSurveillanceTowersBtn" class="secondary">إظهار الأبراج القريبة من خط السير</button>
+        <label>مسافة أبراج خط السير بالمتر
+          <input id="nearSurveillanceTowersDistanceM" type="number" min="50" max="10000" value="500">
+        </label>
+        <label>نطاق المبيت
+          <select id="mapResidenceScope">
+            <option value="selected">الهدف المختار</option>
+            <option value="all">كل الأهداف</option>
+            <option value="custom">أرقام محددة</option>
+          </select>
+        </label>
+        <label id="mapResidenceCustomWrap" class="compact-input is-hidden">أرقام محددة
+          <select id="mapResidenceCustomNumbers" multiple size="4"></select>
+        </label>
+      </div>
+      <div class="action-strip map-visibility-tools">
+        <button id="toggleTargetCompanionsBlockBtn" class="secondary">إظهار من كان قرب الهدف</button>
+        <button id="toggleTargetMovementBlockBtn" class="secondary">إظهار مسار حركة الهدف</button>
+        <button id="toggleZainCallerTargetBlockBtn" class="secondary">إظهار فحص المتصلين قرب الهدف</button>
+        <button id="toggleIncidentScanBlockBtn" class="secondary">إظهار من مر قرب الحادث</button>
+        <button id="toggleZainCallerIncidentBlockBtn" class="secondary">إظهار فحص المتصلين قرب الحادث</button>
+        <button id="toggleIncidentCallPatternBlockBtn" class="secondary">إظهار فحص الاتصالات قبل وبعد الحادث</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>تحليل الهدف والحادث</h2>
+      <div class="detail-box">الأهداف الرئيسية هنا هي <strong>الملفات الشخصية المستخرجة</strong> من ملفات كل رقم، وليس مجرد صف منفرد من CDR. يمكنك اختيار ملف شخصي هدف، ثم فحص من اقترب منه أو من مر قرب الحادث.</div>
+      <div class="search-grid">
+        <label>الملف الشخصي الهدف<select id="analysisTargetNumber"><option value="">اختر الملف الشخصي الهدف</option></select></label>
+        <label>من التاريخ والوقت<input id="analysisTimeFrom" type="datetime-local"></label>
+        <label>إلى التاريخ والوقت<input id="analysisTimeTo" type="datetime-local"></label>
+        <label>فلتر الطبقة التحليلية<select id="analysisLayerScope"><option value="all">الكل</option><option value="primary">الرئيسية فقط</option><option value="secondary">الثانوية فقط</option><option value="bridge">رئيسي ↔ ثانوي</option></select></label>
+        <label>المسافة بالمتر<input id="analysisDistanceM" type="number" min="50" max="10000" value="500"></label>
+      </div>
+      <div hidden>
+        <input id="showAnalysisRadius" type="checkbox" checked>
+        <input id="showNearestIncidentPoints" type="checkbox">
+        <input id="showTargetResidence" type="checkbox">
+        <input id="showResidenceIncidentLine" type="checkbox">
+        <input id="showNearIncidentTowers" type="checkbox">
+        <input id="showNearSurveillanceTowers" type="checkbox">
+        <input id="showSurveillanceRouteLine" type="checkbox" checked>
+      </div>
+      <div class="action-strip">
+        <button id="targetIdentityBtn" class="ghost">تحليل هل الأرقام لنفس الشخص</button>
+        <button id="targetCompanionsBtn" class="secondary">من كان قرب الهدف</button>
+        <button id="targetMovementBtn" class="ghost">مسار حركة الهدف</button>
+        <button id="caseRolesBtn" class="secondary">تصنيف أدوار القضية</button>
+        <button id="zainCallerNearTargetBtn" class="secondary">فحص المتصلين قرب الهدف</button>
+      </div>
+      <div class="search-grid">
+        <label>خط العرض للحادث<input id="incidentLat" placeholder="مثال: 33.3128"></label>
+        <label>خط الطول للحادث<input id="incidentLon" placeholder="مثال: 44.3615"></label>
+        <label>إحداثيات عسكرية MGRS / Grid<input id="incidentMilitaryCoord" placeholder="مثال: 38S MB 12345 67890"></label>
+      </div>
+      <div class="action-strip">
+        <button id="convertMilitaryCoordBtn" class="secondary">تحويل الإحداثيات العسكرية</button>
+        <button id="incidentScanBtn">من مر قرب الحادث</button>
+        <button id="zainCallerNearIncidentBtn" class="ghost">فحص المتصلين قرب الحادث</button>
+      </div>
+      <div class="search-grid">
+        <label>من وقت الحادث<input id="incidentCallFrom" type="datetime-local"></label>
+        <label>إلى وقت الحادث<input id="incidentCallTo" type="datetime-local"></label>
+        <label>فترة قبل الحادث بالدقائق<input id="incidentCallBeforeMin" type="number" min="1" max="1440" value="60"></label>
+        <label>فترة بعد الحادث بالدقائق<input id="incidentCallAfterMin" type="number" min="1" max="1440" value="60"></label>
+      </div>
+      <div class="action-strip">
+        <button id="incidentCallPatternBtn" class="ghost">الاتصالات قبل/بعد الحادث</button>
+        <button id="exportIncidentCallPatternBtn" class="ghost">تصدير جدول الاتصالات إلى Excel</button>
+      </div>
+      <div class="search-grid">
+        <label>ملف خط سير الكاميرات<input id="surveillanceRouteFile" type="file" accept=".xlsx,.xls"></label>
+        <label>نطاق مقارنة خط سير الكاميرات<select id="surveillanceCompareScope"><option value="all">كل الأهداف</option><option value="selected">الهدف المختار فقط</option><option value="listed">أهداف محددة</option></select></label>
+        <label>أرقام أهداف محددة للمقارنة<textarea id="surveillanceCompareNumbers" placeholder="رقم في كل سطر أو مفصول بفاصلة"></textarea></label>
+      </div>
+      <div class="action-strip">
+        <button id="surveillanceValidateBtn" class="ghost">فحص ملف الكاميرات</button>
+        <button id="surveillanceRouteBtn" class="secondary">مقارنة خط سير الكاميرات</button>
+      </div>
+      <div id="analysisStatus" class="detail-box context-status muted">جاهز لتحليلات الهدف والحادث.</div>
+      <div id="analysisSummary" class="detail-box">أدخل رقم الملف الشخصي الهدف أو إحداثيات الحادث ثم اختر نوع التحليل المطلوب. <strong>الفترة الزمنية من/إلى أصبحت إلزامية</strong> لتحليلات الحركة والقرب والمقارنات الثقيلة، وذلك لتقليل التجمّد وتسريع العرض.</div>
+
+      <div id="targetIdentityBlock" class="analysis-block hidden">
+        <h3>مرشح الملفات الشخصية لنفس الشخص</h3>
+        <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الشركة</th><th>الدرجة</th><th>IMEI مشتركة</th><th>جهات مشتركة</th><th>مواقع مشتركة</th><th>لقاءات قريبة</th><th>أقرب مسافة</th></tr></thead><tbody id="targetIdentityTbody"></tbody></table></div>
+      </div>
+
+      <div id="targetCompanionsBlock" class="analysis-block hidden">
+        <h3>من كان قرب الهدف</h3>
+        <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الشركة</th><th>عدد اللقاءات</th><th>تكرر الوجود</th><th>أقرب مسافة</th><th>أقرب فرق زمني</th><th>عينات</th></tr></thead><tbody id="targetCompanionsTbody"></tbody></table></div>
+      </div>
+
+      <div id="targetMovementBlock" class="analysis-block hidden">
+        <h3>مسار حركة الهدف زمنيًا</h3>
+        <div id="targetMovementSummary" class="detail-box">اختر هدفًا وحدد فترة زمنية لعرض مسار حركته كتابة وعلى الخريطة.</div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>الوقت</th><th>الموقع</th><th>Site ID</th><th>Bore</th><th>الجهة</th><th>المسافة عن النقطة السابقة</th><th>الفارق الزمني</th></tr></thead><tbody id="targetMovementTbody"></tbody></table></div>
+      </div>
+
+      <div id="surveillanceBlock" class="analysis-block hidden">
+        <h3>خط سير الكاميرات ومقارنته بالأهداف</h3>
+        <div id="surveillanceRouteSummary" class="detail-box">ارفع ملف Excel يحتوي إحداثيات عسكرية وأوقات رصد الكاميرات، ثم اختر نطاق المقارنة: كل الأهداف، الهدف المختار فقط، أو قائمة أهداف محددة. عند المقارنة ستبقى خطوط سير الكاميرات والأهداف وموقع الحادث معروضة معًا على الخريطة.</div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>الوقت</th><th>الكاميرا / الوصف</th><th>الإحداثية العسكرية</th><th>خط العرض</th><th>خط الطول</th></tr></thead><tbody id="surveillanceRouteTbody"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الشركة</th><th>عدد نقاط التطابق</th><th>أطول تسلسل</th><th>درجة تشابه الحركة</th><th>أقرب مسافة</th><th>أقرب فرق زمني</th><th>أفضل نقطة كاميرا</th><th>عينات</th></tr></thead><tbody id="surveillanceCompareTbody"></tbody></table></div>
+        <div id="surveillanceValidateSummary" class="detail-box">يمكنك فحص ملف الكاميرات أولًا لمعرفة الصفوف الصالحة والمرفوضة قبل المقارنة.</div>
+        <div class="table-wrap"><table><thead><tr><th>الصف</th><th>الوقت</th><th>القيمة الأصلية</th><th>بعد التنظيف</th><th>الحالة</th><th>ملاحظة</th></tr></thead><tbody id="surveillanceValidateTbody"></tbody></table></div>
+      </div>
+
+      <div id="incidentCallPatternBlock" class="analysis-block hidden">
+        <h3>الاتصالات المكثفة قبل الحادث وتوقفها بعده</h3>
+        <div id="incidentCallPatternSummary" class="detail-box">يتطلب هذا التحليل تحديد الهدف ووقت الحادث من/إلى، ثم تحديد فترتي قبل الحادث وبعده بالدقائق لمعرفة من كانت اتصالاته مكثفة قبل الحادث وهل توقفت بعده.</div>
+        <div class="table-wrap"><table><thead><tr><th>الرقم / الجهة</th><th>الشركة</th><th>قبل الحادث</th><th>أثناء الحادث</th><th>بعد الحادث</th><th>النمط</th><th>عينات</th></tr></thead><tbody id="incidentCallPatternTbody"></tbody></table></div>
+      </div>
+
+      <div id="caseRolesBlock" class="analysis-block hidden">
+        <h3>الأدوار المحتملة في القضية</h3>
+        <div id="caseRolesSummary" class="detail-box">هذا التحليل يرتب الأرقام حول الهدف اعتمادًا على القرب المكاني والاتصالات المباشرة والتشابهات التحليلية لتقدير الشخص المحوري ومعاونيه.</div>
+        <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الشركة</th><th>الدور المحتمل</th><th>الدرجة</th><th>قرب من الهدف</th><th>قرب من الحادث</th><th>اتصالات مباشرة</th><th>IMEI مشتركة</th><th>مواقع مشتركة</th><th>جهات مشتركة</th><th>ملخص</th></tr></thead><tbody id="caseRolesTbody"></tbody></table></div>
+      </div>
+
+      <div id="zainCallerBlock" class="analysis-block hidden">
+        <h3>مواقع المتصلين في زين حسب Split</h3>
+        <div class="table-wrap"><table><thead><tr><th>رقم المتصل</th><th>عدد الأحداث</th><th>أول ظهور</th><th>آخر ظهور</th><th>أقرب مسافة للهدف</th><th>أقرب فرق زمني</th><th>أقرب مسافة للحادث</th><th>الحالة</th><th>عينات</th></tr></thead><tbody id="zainCallerLocationsTbody"></tbody></table></div>
+      </div>
+
+      <div id="incidentScanBlock" class="analysis-block hidden">
+        <h3>من مر قرب الحادث</h3>
+        <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الشركة</th><th>عدد المرور</th><th>تكرر الوجود</th><th>أقرب مسافة</th><th>أول ظهور</th><th>آخر ظهور</th><th>عينات</th></tr></thead><tbody id="incidentScanTbody"></tbody></table></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>بحث حسب الموقع والفترة</h2>
+      <div class="search-grid">
+        <label>بحث نصي عام<input id="generalTextSearch" placeholder="رقم، IMEI، موقع، ملف..."></label>
+        <button id="generalTextSearchBtn" class="ghost">بحث نصي</button>
+        <label>الشركة<select id="searchCompany"><option value="">الكل</option><option value="زين">زين</option><option value="آسيا سيل">آسيا سيل</option></select></label>
+        <label>Site ID<input id="searchSiteId"></label>
+        <label>اسم الموقع<input id="searchLocationText"></label>
+        <label>من<input id="searchTimeFrom" type="datetime-local"></label>
+        <label>إلى<input id="searchTimeTo" type="datetime-local"></label>
+        <label>رقم الهدف<select id="searchTargetNumber"><option value="">اختر رقم الهدف</option></select></label>
+        <label><input type="checkbox" id="searchOnlyWithTarget"> أظهر فقط من كان مع الهدف</label>
+        <button id="searchByLocationTimeBtn" class="secondary">تنفيذ البحث</button>
+      </div>
+      <div id="generalSearchResults" class="detail-box">اكتب قيمة نصية ثم اضغط "بحث نصي".</div>
+      <div class="table-wrap"><table><thead><tr><th>الرقم</th><th>الشركة</th><th>الظهور</th><th>أقرب فرق</th><th>المتوسط</th><th>أول ظهور</th><th>آخر ظهور</th><th>عينات</th></tr></thead><tbody id="locationWindowTbody"></tbody></table></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>شبكة الكيانات</h2>
+        <div class="graph-controls">
+          <label>حد IMEI<input id="imeiLimit" type="number" min="1" max="200" value="20"></label>
+          <label>حد مواقع<input id="locationLimit" type="number" min="1" max="200" value="20"></label>
+          <label>حد جهات الاتصال<input id="contactLimit" type="number" min="1" max="300" value="40"></label>
+          <label>حد أدنى للتفاعل<input id="graphMinInteraction" type="number" min="1" max="1000" value="1"></label>
+          <label>فلتر المجتمع<select id="communityFilter"><option value="">كل المجتمعات</option></select></label>
+          <label>استبعاد أرقام اتصال<input id="excludedContactNumbers" placeholder="رقم أو أكثر مفصول بفاصلة"></label>
+          <label>من رقم إلى رقم<input id="shortestPathFrom" placeholder="أقصر مسار: البداية"></label>
+          <label>إلى رقم<input id="shortestPathTo" placeholder="أقصر مسار: النهاية"></label>
+          <div class="graph-actions">
+            <button id="pinSelectedBtn" class="ghost">تثبيت/إلغاء</button>
+            <button id="excludeSelectedBtn" class="ghost">استبعاد المحدد</button>
+            <button id="restoreLastExcludedBtn" class="ghost">استعادة آخر مستبعد</button>
+            <button id="shortestPathBtn" class="ghost">أقصر مسار</button>
+            <button id="highlightSharedImeiBtn" class="ghost">إبراز IMEI مشتركة</button>
+            <button id="highlightCoLocationBtn" class="ghost">إبراز التشارك المكاني</button>
+            <button id="clearGraphHighlightBtn" class="ghost">مسح الإبراز</button>
+            <button id="resetGraphViewBtn" class="secondary">إعادة ضبط الرسم</button>
+          </div>
+        </div>
+      </div>
+      <div class="settings-grid settings-inline">
+        <label><input type="checkbox" id="showGraphCallLinks" checked> إظهار روابط CALL</label>
+        <label><input type="checkbox" id="showGraphImeiLinks" checked> إظهار روابط IMEI</label>
+        <label><input type="checkbox" id="showGraphLocationLinks"> إظهار روابط المواقع</label>
+        <label><input type="checkbox" id="useImei" checked> إظهار IMEI في الرسم</label>
+        <label><input type="checkbox" id="useLocations"> إظهار المواقع في الرسم</label>
+        <label><input type="checkbox" id="colorByCommunity"> تلوين العقد حسب المجتمع</label>
+        <label><input type="checkbox" id="useContacts"> استخدام جهات الاتصال</label>
+        <label><input type="checkbox" id="showContactGraphLinks"> إظهار روابط جهات الاتصال في الرسم</label>
+        <label><input type="checkbox" id="useTime"> استخدام الوقت</label>
+        <label><input type="checkbox" id="showNumberLinks" checked> إظهار روابط الرقم-الرقم</label>
+        <label>عتبة IMEI الخطيرة<input id="dangerImeiThreshold" type="number" min="2" max="20" value="3"></label>
+        <label>نافذة المطابقة الزمنية بالدقائق<input id="timeWindowMin" type="number" min="1" max="240" value="30"></label>
+        <label>فلتر موقع للمطابقة<input id="locationMatchFilter" placeholder="مثال: البياع"></label>
+        <label>مسافة تقاطع الشركات بالمتر<input id="crossDistanceM" type="number" min="50" max="5000" value="500"></label>
+      </div>
+      <div class="graph-legend">
+        <span><i class="legend-swatch legend-target"></i> أخضر رقم هدف</span>
+        <span><i class="legend-swatch legend-direct"></i> أحمر مباشر</span>
+        <span><i class="legend-swatch legend-indirect"></i> وردي غير مباشر</span>
+      </div>
+      <div id="graphStatus" class="detail-box graph-status">اختر عقدة أو رابطًا من الرسم لإظهار التفاصيل أو استبعاده.</div>
+      <div class="graph-editor-bar">
+        <label>وضع المخطط
+          <select id="graphEditorMode">
+            <option value="auto">وضع التحليل التلقائي</option>
+            <option value="manual">وضع البناء اليدوي</option>
+          </select>
+        </label>
+        <button id="manualSeedFromAutoBtn" class="ghost">ابدأ من الرسم التلقائي</button>
+        <button id="manualClearChartBtn" class="ghost">مسح المخطط اليدوي</button>
+        <button id="manualSaveStateBtn" class="ghost">حفظ المخطط</button>
+        <button id="manualLoadStateBtn" class="ghost">استعادة المخطط</button>
+        <button id="manualExportStateBtn" class="ghost">تصدير JSON</button>
+        <button id="manualImportStateBtn" class="ghost">استيراد JSON</button>
+        <input type="file" id="manualImportStateFile" accept=".json" style="display:none">
+      </div>
+      <div class="graph-workspace">
+        <aside class="graph-sidebar">
+          <div class="detail-box graph-sidebar-box">
+            <h3>اختيار الكيانات</h3>
+            <label>بحث الكيانات<input id="manualEntitySearch" placeholder="رقم / IMEI / موقع"></label>
+            <div class="graph-side-actions">
+              <button id="manualAddSelectedBtn" class="secondary">إضافة المحدد</button>
+              <button id="manualAddBlankNodeBtn" class="ghost">إضافة عقدة فارغة</button>
+              <button id="manualRebuildSelectionBtn" class="ghost">إعادة بناء من التحديد</button>
+            </div>
+            <div id="manualEntityList" class="manual-entity-list"></div>
+          </div>
+          <div class="detail-box graph-sidebar-box">
+            <h3>روابط يدوية</h3>
+            <label>من<select id="manualLinkSource"><option value="">اختر المصدر</option></select></label>
+            <label>إلى<select id="manualLinkTarget"><option value="">اختر الهدف</option></select></label>
+            <label>نوع الرابط
+              <select id="manualLinkType">
+                <option value="relative">relative</option>
+                <option value="call">call</option>
+                <option value="sms">sms</option>
+                <option value="shared_imei">shared IMEI</option>
+                <option value="co_location">co-location</option>
+                <option value="custom">custom</option>
+              </select>
+            </label>
+            <label>نص مخصص<input id="manualLinkText" placeholder="وصف الرابط"></label>
+            <label>لون الخط<input id="manualLinkColor" type="color" value="#6b7280"></label>
+            <label>نمط الخط
+              <select id="manualLinkStyle">
+                <option value="solid">متصل</option>
+                <option value="dashed">متقطع</option>
+              </select>
+            </label>
+            <div class="graph-side-actions">
+              <button id="manualCreateLinkBtn" class="secondary">إضافة رابط</button>
+              <button id="manualMouseLinkBtn" class="ghost">ربط بالماوس</button>
+              <button id="manualDeleteLinkBtn" class="ghost">حذف الرابط المحدد</button>
+            </div>
+          </div>
+          <div class="detail-box graph-sidebar-box">
+            <h3>إظهار وإخفاء</h3>
+            <div class="graph-side-actions">
+              <button id="manualHideSelectedBtn" class="ghost">إخفاء المحدد</button>
+              <button id="manualHideBranchBtn" class="ghost">إخفاء الفرع</button>
+              <button id="manualIsolateSelectedBtn" class="ghost">عزل المحدد</button>
+              <button id="manualShowOnlySelectedBtn" class="ghost">إظهار المحدد فقط</button>
+            </div>
+            <label>العناصر المخفية<select id="manualHiddenNodesSelect"><option value="">لا توجد عناصر مخفية</option></select></label>
+            <div class="graph-side-actions">
+              <button id="manualRestoreHiddenBtn" class="secondary">استعادة عنصر مخفي</button>
+              <button id="manualRestoreAllHiddenBtn" class="ghost">استعادة الجميع</button>
+            </div>
+          </div>
+          <div id="graphSelectionDetails" class="detail-box graph-sidebar-box">اختر عقدة أو رابطًا لإظهار محرر التفصيل.</div>
+        </aside>
+        <div class="graph-stage">
+          <div class="graph-topbar graph-topbar-near graph-topbar-tight">
+            <label>اختيار الرقم<select id="graphTargetNumber"><option value="">اختر رقمًا للرسم</option></select></label>
+            <label>فلتر رقم<input id="numberFilter" placeholder="أو اكتب رقمًا يدويًا"></label>
+            <label>نوع الرسم<select id="graphMode"><option value="free">الرسم الحر</option><option value="hier">الرسم الهيكلي</option><option value="hierud">توزيع هرمي أعلى أسفل</option><option value="i2">رسم تحليلي i2</option><option value="i2hier">نموذج هرمي احترافي</option></select></label>
+            <button id="applyFilterBtn" class="secondary">تحديث الرسم</button>
+            <button id="exportGraphPdfBtn" class="ghost">تصدير المخطط PDF</button>
+          </div>
+          <div id="entityGraph" class="graph-box"></div>
+          <div id="graphNodeDetails" class="detail-box">اختر عقدة من الرسم لإظهار التفاصيل.</div>
+          <div id="graphMultiDetails" class="detail-box hidden">يمكنك تحديد أكثر من عقدة مع الضغط على Ctrl لعرض معلوماتها مجتمعة.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>جداول التشخيص المتقدمة</h2>
+      <details class="collapsible-panel">
+        <summary>تشخيص زين</summary>
+        <div class="collapsible-panel__body">
+          <div class="table-wrap"><table><thead><tr><th>الرقم A</th><th>الرقم B</th><th>Site ID مشتركة</th><th>النسبة</th><th>Call Location مشتركة</th><th>النسبة</th><th>تفاصيل</th></tr></thead><tbody id="zainSiteIntersectTbody"></tbody></table></div>
+          <div id="zainIntersectDetails" class="detail-box"></div>
+        </div>
+      </details>
+
+      <details class="collapsible-panel">
+        <summary>تشخيص آسيا سيل</summary>
+        <div class="collapsible-panel__body">
+          <div class="table-wrap"><table><thead><tr><th>الرقم A</th><th>الرقم B</th><th>SITE_ID مشتركة</th><th>النسبة</th><th>SITE_NAME مشتركة</th><th>النسبة</th><th>تفاصيل</th></tr></thead><tbody id="asiaSiteIntersectTbody"></tbody></table></div>
+          <div id="asiaIntersectDetails" class="detail-box"></div>
+        </div>
+      </details>
+
+      <details class="collapsible-panel">
+        <summary>تقاطع زين وآسيا سيل</summary>
+        <div class="collapsible-panel__body">
+          <div class="table-wrap"><table><thead><tr><th>زين</th><th>آسيا</th><th>أسماء متشابهة</th><th>مطابقات جغرافية</th><th>أقرب مسافة</th><th>تفاصيل</th></tr></thead><tbody id="crossCompanyIntersectTbody"></tbody></table></div>
+          <div id="crossCompanyIntersectDetails" class="detail-box"></div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
